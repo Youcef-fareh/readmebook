@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-web-build:
+    name: Desktop Tests & Web/Wasm Build (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Intentionally avoids actions/upload-artifact because the 0.5 GB
+      # GitHub Actions Artifacts quota is already exhausted.
+      - name: Run unit tests and build Web/Wasm distribution
+        run: ./gradlew :composeApp:desktopTest :composeApp:wasmJsBrowserDistribution --no-daemon
+
+  windows-desktop-verify:
+    name: Windows Desktop Compile & Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Intentionally avoids actions/upload-artifact (0.5 GB quota exhausted).
+      - name: Compile Desktop and run tests
+        run: .\gradlew.bat :composeApp:compileKotlinDesktop :composeApp:desktopTest --no-daemon
