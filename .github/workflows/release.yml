@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v0.1.0)'
+        description: 'Release tag name (e.g. v0.1.1)'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.1.1'
 
 permissions:
   contents: write
@@ -31,16 +31,11 @@ jobs:
           fi
 
       - name: Ensure GitHub Release exists
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.resolve.outputs.tag }}
-        run: |
-          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --repo "${{ github.repository }}" \
-              --title "Readest $TAG" \
-              --notes "Automated release of Readest Kotlin (Windows Desktop + Web/Wasm PWA)."
-          fi
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.resolve.outputs.tag }}
+          name: Readest ${{ steps.resolve.outputs.tag }}
+          body: Automated release of Readest Kotlin (Windows Desktop + Web/Wasm PWA).
 
   release-windows:
     name: Package Windows MSI/EXE & Upload to Release
@@ -64,14 +59,12 @@ jobs:
 
       # Upload directly to GitHub Releases (unlimited; does NOT use the 0.5 GB Actions Artifact quota).
       - name: Upload Windows installers to GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare-release.outputs.tag }}
-        run: |
-          $files = Get-ChildItem -Path "composeApp/build/compose/binaries/main" -Recurse -Include *.msi,*.exe | Select-Object -ExpandProperty FullName
-          if (-not $files) { throw "No MSI or EXE installer found." }
-          gh release upload $TAG $files --repo "${{ github.repository }}" --clobber
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
+          files: |
+            composeApp/build/compose/binaries/main/**/*.msi
+            composeApp/build/compose/binaries/main/**/*.exe
 
   release-web:
     name: Package Web/Wasm PWA & Upload to Release
@@ -96,14 +89,16 @@ jobs:
       - name: Build Web/Wasm production bundle
         run: ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon
 
-      # Upload directly to GitHub Releases (avoids actions/upload-artifact).
-      - name: Zip and upload Web/PWA bundle to GitHub Release
+      - name: Zip Web/PWA bundle
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare-release.outputs.tag }}
         run: |
           cd composeApp/build/dist/wasmJs/productionExecutable
           zip -r "$GITHUB_WORKSPACE/readest-web-pwa-${TAG}.zip" .
-          gh release upload "$TAG" "$GITHUB_WORKSPACE/readest-web-pwa-${TAG}.zip" \
-            --repo "${{ github.repository }}" \
-            --clobber
+
+      # Upload directly to GitHub Releases (avoids actions/upload-artifact).
+      - name: Upload Web/PWA bundle to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
+          files: readest-web-pwa-${{ needs.prepare-release.outputs.tag }}.zip
