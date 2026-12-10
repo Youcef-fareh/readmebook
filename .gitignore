@@ -13,4 +13,7 @@ local.properties
 node_modules/
 dist/
 out/
+*.md
+!README.md
+book_fixed.html
 
