@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#6750A4">
     <link rel="manifest" href="manifest.webmanifest">
-    <title>Readest</title>
+    <title>ReadBookMe</title>
     <style>
         html, body, #composeApp {
             margin: 0;
@@ -23,7 +23,13 @@
     <script>
         if ("serviceWorker" in navigator) {
             window.addEventListener("load", () => {
-                navigator.serviceWorker.register("./sw.js").catch(() => {});
+                navigator.serviceWorker.register("./sw.js").catch((error) => {
+                    if (window.readbookmeBridge) {
+                        window.readbookmeBridge.logError("ServiceWorker", "Registration failed", error && error.stack);
+                    } else {
+                        console.error("[ReadBookMe] Service worker registration failed", error);
+                    }
+                });
             });
         }
     </script>

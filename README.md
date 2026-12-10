@@ -1,4 +1,4 @@
-# Readest Kotlin Prototype
+# ReadBookMe Kotlin Prototype
 
 Web/Wasm and Windows desktop prototype built with Kotlin and Compose
 Multiplatform.
@@ -22,4 +22,10 @@ Builds:
 .\gradlew.bat :composeApp:wasmJsBrowserDevelopmentExecutableDistribution
 .\gradlew.bat :composeApp:packageDistributionForCurrentOS
 ```
+
+## Diagnostics
+
+Open **Settings → View Error Logs** in the app. Windows logs are also saved to
+`%LOCALAPPDATA%\ReadBookMe\logs\app.log`; the web app stores logs in browser
+local storage.
 

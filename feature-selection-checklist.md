@@ -1,4 +1,4 @@
-# Readest Feature Selection Checklist
+# ReadBookMe Feature Selection Checklist
 
 Tick the boxes for features you want to keep in your target app. An unticked box
 means "not selected yet"; it does not automatically mean the feature should be
@@ -10,14 +10,14 @@ Some features vary by platform or may require external services. Items marked
 
 ## 1. Platforms and app surfaces
 
-- [x] **Web app** — use Readest in a browser.
+- [x] **Web app** — use ReadBookMe in a browser.
 - [x] **Progressive Web App (PWA)** — installable web experience with offline support.
 - [x] **Windows desktop app** — native Tauri app.
 - [ ] **Android app** — native Tauri app.
 - [ ] **macOS desktop app** — native Tauri app.
 - [ ] **Linux desktop app** — native Tauri app.
 - [ ] **iPhone/iPad app** — native Tauri app.
-- [ ] **Send to Readest browser extension** — send pages or articles to the library.
+- [ ] **Send to ReadBookMe browser extension** — send pages or articles to the library.
 - [x] **Windows thumbnail shell extension** — show book thumbnails in Windows.
 
 ## 2. Book formats and library
@@ -96,8 +96,8 @@ Some features vary by platform or may require external services. Items marked
 
 ## 8. Sync and external services
 
-- [ ] **Sync reading progress, notes, bookmarks, and settings across Readest devices**.
-- [ ] **Sync book files across Readest devices**.
+- [ ] **Sync reading progress, notes, bookmarks, and settings across ReadBookMe devices**.
+- [ ] **Sync book files across ReadBookMe devices**.
 - [ ] **Encrypted replica sync** — sync selected app data between devices.
 - [ ] **KOReader-compatible progress/annotation sync**.
 - [ ] **Third-party file sync: WebDAV**.

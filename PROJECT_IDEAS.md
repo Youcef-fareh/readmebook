@@ -1,8 +1,8 @@
-# Readest Kotlin App: Web and Windows
+# ReadBookMe: Web and Windows
 
 ## Purpose
 
-Explore a new Kotlin implementation of Readest for **Web (including an
+Develop ReadBookMe for **Web (including an
 installable PWA) and Windows desktop only**. This is a gradual re-platforming
 project, not a direct language conversion: the existing React/Next.js and
 Tauri/Rust application remains unchanged while the new app is developed and

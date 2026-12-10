@@ -13,6 +13,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "readest-kotlin"
+rootProject.name = "readbookme-kotlin"
 include(":composeApp")
 

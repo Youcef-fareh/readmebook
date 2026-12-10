@@ -1,4 +1,4 @@
-const CACHE_NAME = "readest-kotlin-shell-v1";
+const CACHE_NAME = "readbookme-kotlin-shell-v2";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

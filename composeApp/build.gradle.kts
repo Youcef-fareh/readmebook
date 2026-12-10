@@ -29,6 +29,7 @@ kotlin {
         val desktopMain by getting {
             dependencies {
                 implementation(compose.desktop.currentOs)
+                implementation("org.apache.pdfbox:pdfbox:2.0.32")
             }
         }
 
@@ -42,13 +43,13 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "org.readest.app.MainKt"
+        mainClass = "org.readbookme.app.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "Readest"
-            packageVersion = "0.1.0"
-            vendor = "Readest"
+            packageName = "ReadBookMe"
+            packageVersion = "0.1.2"
+            vendor = "ReadBookMe"
         }
     }
 }

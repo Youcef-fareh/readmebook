@@ -9,7 +9,7 @@ on:
       tag:
         description: 'Release tag name (e.g. v0.1.1)'
         required: true
-        default: 'v0.1.1'
+        default: 'v0.1.2'
 
 permissions:
   contents: write
@@ -34,8 +34,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.resolve.outputs.tag }}
-          name: Readest ${{ steps.resolve.outputs.tag }}
-          body: Automated release of Readest Kotlin (Windows Desktop + Web/Wasm PWA).
+          name: ReadBookMe ${{ steps.resolve.outputs.tag }}
+          body: Automated release of ReadBookMe Kotlin (Windows Desktop + Web/Wasm PWA).
 
   release-windows:
     name: Package Windows MSI/EXE & Upload to Release
@@ -94,11 +94,11 @@ jobs:
           TAG: ${{ needs.prepare-release.outputs.tag }}
         run: |
           cd composeApp/build/dist/wasmJs/productionExecutable
-          zip -r "$GITHUB_WORKSPACE/readest-web-pwa-${TAG}.zip" .
+          zip -r "$GITHUB_WORKSPACE/readbookme-web-pwa-${TAG}.zip" .
 
       # Upload directly to GitHub Releases (avoids actions/upload-artifact).
       - name: Upload Web/PWA bundle to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare-release.outputs.tag }}
-          files: readest-web-pwa-${{ needs.prepare-release.outputs.tag }}.zip
+          files: readbookme-web-pwa-${{ needs.prepare-release.outputs.tag }}.zip
