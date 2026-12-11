@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "readest-python"
+version = "0.1.0"
+description = "A native Windows ebook reader written in Python"
+requires-python = ">=3.11"
+dependencies = [
+  "PySide6>=6.8",
+  "ebooklib>=0.18",
+  "pypdf>=5.0",
+  "markdown>=3.7",
+  "beautifulsoup4>=4.12",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3",
+]
+piper = [
+  "piper-tts>=1.9.0",
+]
+kindle = [
+  "mobi>=0.4.1",
+]
+build = [
+  "pyinstaller>=6.10",
+]
+
+[project.scripts]
+readest = "readest_python.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+readest_python = ["ui/*.html", "ui/*.js"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
