@@ -8,15 +8,17 @@ import sqlite3
 import zipfile
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSettings, QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QPoint, QSettings, QSize, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QAccessible,
     QAccessibleAnnouncementEvent,
     QColor,
     QCloseEvent,
+    QIcon,
     QKeyEvent,
     QPalette,
+    QPixmap,
     QTextCharFormat,
     QTextCursor,
     QWheelEvent,
@@ -54,6 +56,7 @@ from PySide6.QtWidgets import (
 
 from .importers import (
     SUPPORTED_FORMATS,
+    extract_cover,
     extract_document_sections,
     import_book,
     render_document_sections,
@@ -129,6 +132,7 @@ class MainWindow(QMainWindow):
         self._piper_model = str(self.settings.value("piperModel", ""))
         self._speech_rate = max(5, min(20, int(self.settings.value("speechRate", 10))))
         self.current_hash: str | None = None
+        self._cover_attempted: set[str] = set()
         self._sections: list[tuple[str, str]] = []
         self._speech_segments: list[SpeechSegment] = []
         self._book_language = "en"
@@ -616,13 +620,38 @@ class MainWindow(QMainWindow):
                 widget.deleteLater()
         columns = 3
         for index, book in enumerate(visible_books[:12]):
+            if (
+                book.format.upper() in {"EPUB", "PDF"}
+                and book.hash not in self._cover_attempted
+                and (book.cover_path is None or not Path(book.cover_path).is_file())
+            ):
+                self._cover_attempted.add(book.hash)
+                cover_path = extract_cover(
+                    Path(book.file_path), self.library_root, book.hash
+                )
+                if cover_path is not None:
+                    self.store.set_book_cover(book.hash, cover_path)
+                    book.cover_path = cover_path
             card = QPushButton(
                 f"{book.format.upper()}   ·   {self._tr(book.reading_status.value)}\n\n"
                 f"{book.title}\n{book.author or self._tr('unknown_author')}\n"
                 f"{self._tr('book_progress', progress=book.progress)}"
             )
+            if book.cover_path:
+                cover = QPixmap(book.cover_path)
+                if not cover.isNull():
+                    card.setIcon(
+                        QIcon(
+                            cover.scaled(
+                                QSize(72, 105),
+                                Qt.AspectRatioMode.KeepAspectRatio,
+                                Qt.TransformationMode.SmoothTransformation,
+                            )
+                        )
+                    )
+                    card.setIconSize(QSize(72, 105))
             card.setObjectName("bookCard")
-            card.setMinimumHeight(132)
+            card.setMinimumHeight(142)
             card.setMinimumWidth(150)
             card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             card.setAccessibleName(

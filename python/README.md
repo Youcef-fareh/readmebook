@@ -1,16 +1,17 @@
 # Readest Python for Windows
 
-Readest Python is a local Windows ebook reader. Its desktop frontend embeds
-the supplied `ReadmeBook_UI_Prototype.html` design in Qt WebEngine and connects
-the real library, reader, annotations, progress, and speech services through a
-local Qt WebChannel bridge. It does not require the separate Kotlin, Rust, or
-Tauri projects.
+Readest Python is a local Windows ebook reader. Its desktop app uses PySide6
+for the library, reader, annotations, progress, and speech services. The
+separate HTML prototype remains available at the project root as a UI
+reference. It does not require the separate Kotlin, Rust, or Tauri projects.
 
 ## Library and reading features
 
 - Import EPUB, PDF, MOBI, AZW3, TXT, HTML, Markdown, CBZ, and FB2 files into a
   local library. MOBI/AZW3 support uses the optional `mobi` unpacker and works
   with unencrypted Kindle files.
+- Display EPUB covers from their package metadata and PDF cover thumbnails
+  from the first page.
 - Search by title, author, or tag; sort by title, author, recent activity, or
   reading progress; filter by reading status or collection.
 - View a live library dashboard with reading-status totals, format counts, and
@@ -29,13 +30,13 @@ Tauri projects.
   Windows Settings.
 - Store library data and annotations in `%LOCALAPPDATA%\Readest\readest.sqlite3`.
 
-The web frontend uses actual library records; it does not ship the prototype's
-sample books or sample reading text. The original prototype file remains
-unchanged at the project root.
+The desktop library uses actual library records and does not ship sample books
+or sample reading text.
 
-PDF content is currently text-extracted, so scanned pages without a text layer
-are not readable yet. The original imported files are kept when a library entry
-is removed.
+PDF text is extracted when available. Pages without a text layer are rendered
+for visual reading, but OCR is not provided, so scanned text is not searchable
+or available to read aloud. The original imported files are kept when a
+library entry is removed.
 
 ## Text-to-speech
 

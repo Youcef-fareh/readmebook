@@ -124,6 +124,13 @@ class LibraryStore:
         self.connection.execute("DELETE FROM books WHERE hash = ?", (book_hash,))
         self.connection.commit()
 
+    def set_book_cover(self, book_hash: str, cover_path: str) -> None:
+        self.connection.execute(
+            "UPDATE books SET cover_path=? WHERE hash=?",
+            (cover_path, book_hash),
+        )
+        self.connection.commit()
+
     def search(
         self,
         query: str,

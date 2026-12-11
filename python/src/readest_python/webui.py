@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import math
 import sqlite3
@@ -12,6 +13,7 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from .app import MainWindow
+from .importers import extract_cover
 from .i18n import translation_templates
 from .models import AnnotationKind, Book, ReadingStatus
 
@@ -22,6 +24,7 @@ class BackendBridge(QObject):
     def __init__(self, backend: MainWindow, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.backend = backend
+        self._cover_attempted: set[str] = set()
 
     def _collections(self) -> list[dict[str, object]]:
         return [
@@ -56,6 +59,10 @@ class BackendBridge(QObject):
             "collections": collections.get(book.hash, []),
             "createdAt": book.created_at,
             "updatedAt": book.updated_at,
+            "hasCover": (
+                book.format.upper() in {"EPUB", "PDF"}
+                or bool(book.cover_path and Path(book.cover_path).is_file())
+            ),
             "annotationCounts": {
                 kind.value: sum(1 for annotation in annotations if annotation.kind == kind)
                 for kind in AnnotationKind
@@ -98,6 +105,31 @@ class BackendBridge(QObject):
     @Slot(result=str)
     def libraryData(self) -> str:
         return json.dumps(self._library_payload(), ensure_ascii=False)
+
+    @Slot(str, result=str)
+    def bookCover(self, book_hash: str) -> str:
+        book = self.backend.store.get_book(book_hash)
+        if book is None:
+            return ""
+        if book.cover_path is None or not Path(book.cover_path).is_file():
+            if (
+                book.format.upper() not in {"EPUB", "PDF"}
+                or book_hash in self._cover_attempted
+            ):
+                return ""
+            self._cover_attempted.add(book_hash)
+            cover_path_text = extract_cover(
+                Path(book.file_path), self.backend.library_root, book.hash
+            )
+            if cover_path_text is None:
+                return ""
+            self.backend.store.set_book_cover(book.hash, cover_path_text)
+            book.cover_path = cover_path_text
+        cover_path = Path(book.cover_path)
+        if not cover_path.is_file():
+            return ""
+        encoded = base64.b64encode(cover_path.read_bytes()).decode("ascii")
+        return f"data:image/jpeg;base64,{encoded}"
 
     @Slot(result=str)
     def translations(self) -> str:

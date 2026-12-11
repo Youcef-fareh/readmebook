@@ -156,6 +156,9 @@
     .book-cover small { font-size:5px; text-transform:uppercase; letter-spacing:1px; opacity:.8; position:relative; z-index:1; }
     .book-cover strong { position:relative; z-index:1; font:600 12px 'Literata',serif; line-height:1.12; text-wrap:balance; }
     .book-cover em { position:relative; z-index:1; font-style:normal; font-size:5px; text-transform:uppercase; letter-spacing:.8px; }
+    .book-cover.has-cover { padding:0; background:transparent; }
+    .book-cover.has-cover:before,.book-cover.has-cover:after,.book-cover.has-cover small,.book-cover.has-cover strong,.book-cover.has-cover em { display:none; }
+    .book-cover-image { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:cover; }
     .cover-1 { background:linear-gradient(150deg,#b68c67,#6c4b3d 65%,#3d3430); }
     .cover-2 { background:linear-gradient(150deg,#72899a,#344d5a 60%,#202e37); }
     .cover-3 { background:linear-gradient(150deg,#d4b986,#9a743d 60%,#57452b); color:#332c20; }
@@ -191,7 +194,7 @@
     .reader-window { width:min(1400px,100%); height:min(900px,100%); margin:auto; background:#17201a; border:1px solid rgba(255,255,255,.12); border-radius:17px; box-shadow:0 30px 100px rgba(0,0,0,.5); overflow:hidden; display:flex; flex-direction:column; }
     .reader-top { min-height:59px; display:flex; align-items:center; justify-content:space-between; padding:0 20px; border-bottom:1px solid var(--line); gap:12px; }
     .reader-book-info { display:flex; align-items:center; gap:10px; min-width:0; }
-    .reader-mini-cover { width:25px; height:34px; border-radius:3px; background:linear-gradient(145deg,#bf9670,#654a3d); box-shadow:3px 3px 7px #080d0a; }
+    .reader-mini-cover { width:25px; height:34px; border-radius:3px; background:linear-gradient(145deg,#bf9670,#654a3d); background-position:center; background-size:cover; box-shadow:3px 3px 7px #080d0a; }
     .reader-book-info strong { display:block; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .reader-book-info span { display:block; color:#829186; font-size:8px; margin-top:3px; }
     .reader-toolbar { display:flex; align-items:center; gap:6px; }

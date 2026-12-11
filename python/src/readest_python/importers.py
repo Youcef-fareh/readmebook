@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
-import base64
 import importlib
+import logging
 import mimetypes
 import posixpath
 import re
@@ -16,8 +17,11 @@ from xml.etree import ElementTree
 
 import markdown
 from bs4 import BeautifulSoup
-from ebooklib import ITEM_DOCUMENT, epub
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QImage
+from PySide6.QtPdf import QPdfDocument
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 from .models import Book
 
@@ -34,6 +38,11 @@ SUPPORTED_FORMATS = {
     ".mobi",
     ".azw3",
 }
+
+_EPUB_CONTAINER_NS = "urn:oasis:names:tc:opendocument:xmlns:container"
+_EPUB_PACKAGE_NS = "http://www.idpf.org/2007/opf"
+_EPUB_DC_NS = "http://purl.org/dc/elements/1.1/"
+_logger = logging.getLogger(__name__)
 
 
 def file_hash(path: Path, block_size: int = 1024 * 1024) -> str:
@@ -63,15 +72,118 @@ def format_for(path: Path) -> str:
     }[path.suffix.lower()]
 
 
-def epub_metadata(path: Path) -> tuple[str, str, str | None]:
-    book = epub.read_epub(str(path), options={"ignore_ncx": True})
-    title = book.get_metadata("DC", "title")
-    authors = book.get_metadata("DC", "creator")
-    return (
-        title[0][0] if title else path.stem,
-        authors[0][0] if authors else "Unknown",
-        None,
+def _epub_package(path: Path) -> tuple[
+    str,
+    str,
+    dict[str, tuple[str, str, str]],
+    list[str],
+    str | None,
+]:
+    with zipfile.ZipFile(path) as archive:
+        container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
+        rootfile = container.find(f".//{{{_EPUB_CONTAINER_NS}}}rootfile")
+        if rootfile is None or not rootfile.get("full-path"):
+            raise ValueError("EPUB package does not identify its OPF file.")
+        package_path = posixpath.normpath(unquote(rootfile.attrib["full-path"]))
+        package_dir = posixpath.dirname(package_path)
+        package = ElementTree.fromstring(archive.read(package_path))
+        metadata = package.find(f"{{{_EPUB_PACKAGE_NS}}}metadata")
+        manifest = package.find(f"{{{_EPUB_PACKAGE_NS}}}manifest")
+        spine = package.find(f"{{{_EPUB_PACKAGE_NS}}}spine")
+        if manifest is None or spine is None:
+            raise ValueError("EPUB package is missing its manifest or reading order.")
+
+        items: dict[str, tuple[str, str, str]] = {}
+        for item in manifest.findall(f"{{{_EPUB_PACKAGE_NS}}}item"):
+            item_id = item.get("id")
+            href = item.get("href")
+            if not item_id or not href:
+                continue
+            member_path = _epub_member_path(package_dir, href)
+            if member_path is not None:
+                items[item_id] = (
+                    member_path,
+                    item.get("media-type", ""),
+                    item.get("properties", ""),
+                )
+
+        def metadata_value(tag_name: str) -> str | None:
+            if metadata is None:
+                return None
+            tag = f"{{{_EPUB_DC_NS}}}{tag_name}"
+            element = metadata.find(tag)
+            return element.text.strip() if element is not None and element.text else None
+
+        cover_id = None
+        if metadata is not None:
+            cover_id = next(
+                (
+                    element.get("content")
+                    for element in metadata.findall(f"{{{_EPUB_PACKAGE_NS}}}meta")
+                    if element.get("name") == "cover" and element.get("content")
+                ),
+                None,
+            )
+        cover_item = next(
+            (
+                item_id
+                for item_id, (_member, _media_type, properties) in items.items()
+                if "cover-image" in properties.split()
+            ),
+            cover_id,
+        )
+        if cover_item is None:
+            cover_item = next(
+                (
+                    item_id
+                    for item_id, (member, media_type, _properties) in items.items()
+                    if media_type.startswith("image/")
+                    and "cover" in f"{item_id} {posixpath.basename(member)}".casefold()
+                ),
+                None,
+            )
+        cover_path = items.get(cover_item, (None, "", ""))[0] if cover_item else None
+
+        document_items = {
+            item_id: member_path
+            for item_id, (member_path, media_type, properties) in items.items()
+            if media_type in {"application/xhtml+xml", "text/html"}
+            and "nav" not in properties.split()
+        }
+        ordered_paths = [
+            document_items[itemref.get("idref", "")]
+            for itemref in spine.findall(f"{{{_EPUB_PACKAGE_NS}}}itemref")
+            if itemref.get("idref") in document_items
+        ]
+        if not ordered_paths:
+            ordered_paths = list(document_items.values())
+        if not ordered_paths:
+            raise ValueError("EPUB package contains no readable chapters.")
+
+        return (
+            metadata_value("title") or path.stem,
+            metadata_value("creator") or "Unknown",
+            items,
+            ordered_paths,
+            cover_path,
+        )
+
+
+def _epub_member_path(base_dir: str, href: str) -> str | None:
+    parsed = urlsplit(href)
+    if parsed.scheme or parsed.netloc:
+        return None
+    member_path = posixpath.normpath(
+        posixpath.join(base_dir, unquote(parsed.path))
     )
+    if member_path in {"", ".", ".."} or member_path.startswith("../"):
+        return None
+    return member_path
+
+
+def epub_metadata(path: Path) -> tuple[str, str, str | None]:
+    title, author, _items, _ordered_paths, _cover_path = _epub_package(path)
+    return title, author, None
 
 
 def pdf_metadata(path: Path) -> tuple[str, str, int]:
@@ -99,49 +211,98 @@ def _document_title(content: str, fallback: str) -> str:
 
 
 def _epub_sections(path: Path) -> list[tuple[str, str]]:
-    book = epub.read_epub(str(path), options={"ignore_ncx": True})
-    documents = {
-        item.get_id(): item
-        for item in book.get_items()
-        if item.get_type() == ITEM_DOCUMENT and not isinstance(item, epub.EpubNav)
-    }
-    ordered_items = []
-    for spine_entry in book.spine:
-        item = documents.get(spine_entry[0])
-        if item is not None:
-            ordered_items.append(item)
-    if not ordered_items:
-        ordered_items = list(documents.values())
-
-    resources = {
-        item.get_name(): item
-        for item in book.get_items()
-        if item.get_type() != ITEM_DOCUMENT
-    }
+    _title, _author, items, ordered_paths, _cover_path = _epub_package(path)
     sections: list[tuple[str, str]] = []
-    for index, item in enumerate(ordered_items, start=1):
-        source = item.get_content().decode("utf-8", "replace")
-        soup = BeautifulSoup(source, "html.parser")
-        base_dir = posixpath.dirname(item.get_name())
-        for tag in soup.find_all(["img", "image"], src=True):
-            source_url = urlsplit(tag["src"])
-            if source_url.scheme or source_url.netloc:
-                continue
-            resource_path = posixpath.normpath(
-                posixpath.join(base_dir, unquote(source_url.path))
+    with zipfile.ZipFile(path) as archive:
+        for index, item_path in enumerate(ordered_paths, start=1):
+            source = archive.read(item_path).decode("utf-8", "replace")
+            soup = BeautifulSoup(source, "html.parser")
+            base_dir = posixpath.dirname(item_path)
+            for tag in soup.find_all(["img", "image"]):
+                for attribute in ("src", "href", "xlink:href"):
+                    source_url = urlsplit(tag.get(attribute, ""))
+                    if not source_url.path or source_url.scheme or source_url.netloc:
+                        continue
+                    resource_path = _epub_member_path(base_dir, tag[attribute])
+                    if resource_path is None:
+                        continue
+                    try:
+                        content = archive.read(resource_path)
+                    except KeyError:
+                        continue
+                    media_type = next(
+                        (
+                            item_media_type
+                            for item_path, item_media_type, _properties in items.values()
+                            if item_path == resource_path
+                        ),
+                        "",
+                    )
+                    mime_type = media_type or mimetypes.guess_type(resource_path)[0]
+                    if mime_type and mime_type.startswith("image/"):
+                        encoded = base64.b64encode(content).decode("ascii")
+                        tag[attribute] = f"data:{mime_type};base64,{encoded}"
+            content = str(soup.body) if soup.body else str(soup)
+            sections.append(
+                (_document_title(content, f"Section {index}"), content)
             )
-            resource = resources.get(resource_path)
-            if resource is None:
-                continue
-            mime_type = resource.media_type or mimetypes.guess_type(resource_path)[0]
-            if mime_type:
-                encoded = base64.b64encode(resource.get_content()).decode("ascii")
-                tag["src"] = f"data:{mime_type};base64,{encoded}"
-        content = str(soup.body) if soup.body else str(soup)
-        sections.append(
-            (_document_title(content, f"Section {index}"), content)
-        )
     return sections
+
+
+def _epub_cover(path: Path) -> bytes | None:
+    _title, _author, _items, _ordered_paths, cover_path = _epub_package(path)
+    if cover_path is None:
+        return None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return archive.read(cover_path)
+    except KeyError:
+        return None
+
+
+def _write_cover_thumbnail(image: QImage, path: Path) -> str | None:
+    if image.isNull():
+        return None
+    image = image.scaled(
+        QSize(360, 540),
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not image.save(str(path), "JPEG", 88):
+        raise OSError(f"Could not save cover thumbnail: {path}")
+    return str(path)
+
+
+def extract_cover(source: Path, library_root: Path, book_hash: str) -> str | None:
+    cover_path = library_root / "Covers" / f"{book_hash}.jpg"
+    try:
+        suffix = source.suffix.lower()
+        if suffix == ".epub":
+            image = QImage()
+            content = _epub_cover(source)
+            if content is None or not image.loadFromData(content):
+                return None
+            return _write_cover_thumbnail(image, cover_path)
+        if suffix == ".pdf":
+            document = QPdfDocument()
+            try:
+                if document.load(str(source)) != QPdfDocument.Error.None_:
+                    return None
+                if document.pageCount() < 1:
+                    return None
+                page_size = document.pagePointSize(0)
+                scale = min(360 / page_size.width(), 540 / page_size.height())
+                size = QSize(
+                    max(1, round(page_size.width() * scale)),
+                    max(1, round(page_size.height() * scale)),
+                )
+                return _write_cover_thumbnail(document.render(0, size), cover_path)
+            finally:
+                document.close()
+    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+        _logger.warning("Unable to extract cover from %s: %s", source, exc)
+    return None
 
 
 def _cbz_sections(path: Path) -> list[tuple[str, str]]:
@@ -173,6 +334,95 @@ def _cbz_sections(path: Path) -> list[tuple[str, str]]:
                     'style="max-width:100%; max-height:95vh"></div>',
                 )
             )
+    return sections
+
+
+def _render_pdf_page(
+    document: QPdfDocument,
+    page_index: int,
+    cache_dir: Path,
+    max_size: QSize = QSize(900, 1200),
+) -> str:
+    page_size = document.pagePointSize(page_index)
+    if page_size.isEmpty():
+        raise ValueError(f"PDF page {page_index + 1} has invalid dimensions.")
+    scale = min(
+        max_size.width() / page_size.width(),
+        max_size.height() / page_size.height(),
+    )
+    render_size = QSize(
+        max(1, round(page_size.width() * scale)),
+        max(1, round(page_size.height() * scale)),
+    )
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_dir / f"page-{page_index + 1:05}.jpg"
+    if not target.is_file():
+        image = document.render(page_index, render_size)
+        if image.isNull() or not image.save(str(target), "JPEG", 82):
+            raise OSError(f"Could not render PDF page {page_index + 1}.")
+    return target.as_uri()
+
+
+def _pdf_sections(path: Path) -> list[tuple[str, str]]:
+    reader = PdfReader(str(path), strict=False)
+    extracted_pages: list[str] = []
+    for index, page in enumerate(reader.pages, start=1):
+        try:
+            extracted_pages.append(page.extract_text() or "")
+        except (
+            KeyError,
+            PdfReadError,
+            TypeError,
+            ValueError,
+            NotImplementedError,
+        ) as exc:
+            _logger.warning(
+                "Could not extract text from PDF page %s in %s: %s",
+                index,
+                path,
+                exc,
+            )
+            extracted_pages.append("")
+
+    image_urls: dict[int, str] = {}
+    if any(not text.strip() for text in extracted_pages):
+        cache_dir = (
+            Path(tempfile.gettempdir()) / "readest-pdf" / file_hash(path)
+        )
+        document = QPdfDocument()
+        try:
+            if document.load(str(path)) != QPdfDocument.Error.None_:
+                _logger.warning("Qt could not render PDF pages from %s.", path)
+            else:
+                for index, text in enumerate(extracted_pages):
+                    if text.strip():
+                        continue
+                    try:
+                        image_urls[index] = _render_pdf_page(
+                            document, index, cache_dir
+                        )
+                    except (OSError, ValueError) as exc:
+                        _logger.warning(
+                            "Could not render PDF page %s in %s: %s",
+                            index + 1,
+                            path,
+                            exc,
+                        )
+        finally:
+            document.close()
+
+    sections = []
+    for index, text in enumerate(extracted_pages):
+        content = f"<section><h2>Page {index + 1}</h2>"
+        if index in image_urls:
+            content += (
+                f'<img src="{html.escape(image_urls[index], quote=True)}" '
+                f'alt="PDF page {index + 1}" style="display:block;max-width:100%;height:auto">'
+            )
+        if text.strip():
+            content += f"<p>{html.escape(text)}</p>"
+        content += "</section>"
+        sections.append((f"Page {index + 1}", content))
     return sections
 
 
@@ -213,14 +463,7 @@ def _kindle_sections(path: Path) -> list[tuple[str, str]]:
         if suffix == ".epub":
             return _epub_sections(extracted_path)
         if suffix == ".pdf":
-            reader = PdfReader(str(extracted_path), strict=False)
-            return [
-                (
-                    f"Page {index}",
-                    f"<section><h2>Page {index}</h2><p>{html.escape(page.extract_text() or '')}</p></section>",
-                )
-                for index, page in enumerate(reader.pages, start=1)
-            ]
+            return _pdf_sections(extracted_path)
         if suffix in {".html", ".htm"}:
             return _html_sections(extracted_path, resource_root=temporary_path)
         raise ValueError(f"Unsupported Kindle conversion output: {suffix or extracted_path}")
@@ -233,14 +476,7 @@ def extract_document_sections(path: Path) -> list[tuple[str, str]]:
     if suffix == ".epub":
         return _epub_sections(path)
     if suffix == ".pdf":
-        reader = PdfReader(str(path), strict=False)
-        return [
-            (
-                f"Page {index}",
-                f"<section><h2>Page {index}</h2><p>{html.escape(page.extract_text() or '')}</p></section>",
-            )
-            for index, page in enumerate(reader.pages, start=1)
-        ]
+        return _pdf_sections(path)
     if suffix == ".md":
         content = markdown.markdown(path.read_text(encoding="utf-8", errors="replace"))
         return [(_document_title(content, path.stem), content)]
@@ -308,9 +544,6 @@ def import_book(source: Path, library_root: Path) -> tuple[Book, bool]:
 
     book_hash = file_hash(source)
     target = library_root / "Books" / book_hash[:2] / f"{book_hash}{source.suffix.lower()}"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
-        shutil.copy2(source, target)
 
     title = source.stem
     author = "Unknown"
@@ -323,12 +556,18 @@ def import_book(source: Path, library_root: Path) -> tuple[Book, bool]:
     elif suffix == ".fb2":
         title, author = fb2_metadata(source)
 
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        shutil.copy2(source, target)
+
+    cover_path = extract_cover(source, library_root, book_hash)
     book = Book(
         hash=book_hash,
         format=format_for(source),
         title=title,
         author=author,
         file_path=str(target),
+        cover_path=cover_path,
         page_count=page_count,
     )
     return book, target == source

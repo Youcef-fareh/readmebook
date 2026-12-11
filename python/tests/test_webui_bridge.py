@@ -5,9 +5,13 @@ from html.parser import HTMLParser
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
+from ebooklib import epub
+from pypdf import PdfWriter
 
 from readest_python.app import MainWindow
+from readest_python.importers import import_book
 from readest_python.models import AnnotationKind, Book
 from readest_python.webui import BackendBridge
 
@@ -77,6 +81,63 @@ def test_web_bridge_uses_library_backend_for_reader_and_annotations(tmp_path, mo
     assert updated is not None
     assert updated.progress == 0.4
     assert window.store.list_annotations("bridge-sample")[0].text == "A saved note"
+
+    cover_source = tmp_path / "cover.png"
+    cover_image = QImage(24, 36, QImage.Format.Format_RGB32)
+    cover_image.fill(0xFF336699)
+    assert cover_image.save(str(cover_source), "PNG")
+
+    epub_book = epub.EpubBook()
+    epub_book.set_identifier("bridge-epub")
+    epub_book.set_title("Bridge EPUB")
+    epub_book.set_language("en")
+    chapter = epub.EpubHtml(title="EPUB chapter", file_name="chapter.xhtml", lang="en")
+    chapter.content = "<html><body><h1>EPUB chapter</h1><p>EPUB reader content</p></body></html>"
+    cover = epub.EpubItem(
+        uid="cover-image",
+        file_name="images/cover.png",
+        media_type="image/png",
+        content=cover_source.read_bytes(),
+    )
+    cover.properties = ["cover-image"]
+    epub_book.add_item(chapter)
+    epub_book.add_item(cover)
+    epub_book.spine = [chapter]
+    epub_path = tmp_path / "bridge.epub"
+    epub.write_epub(str(epub_path), epub_book)
+
+    pdf_writer = PdfWriter()
+    pdf_writer.add_blank_page(width=612, height=792)
+    pdf_path = tmp_path / "bridge.pdf"
+    with pdf_path.open("wb") as target:
+        pdf_writer.write(target)
+
+    imported_books = []
+    for path in (epub_path, pdf_path):
+        imported, _copied = import_book(path, window.library_root)
+        imported.cover_path = None
+        imported_books.append(imported)
+    for imported in imported_books:
+        window.store.upsert_book(imported)
+    window.refresh_library()
+    assert all(
+        window.store.get_book(imported.hash).cover_path
+        for imported in imported_books
+    )
+    dashboard_cards = [
+        window.dashboard_grid.itemAt(index).widget()
+        for index in range(window.dashboard_grid.count())
+    ]
+    assert any(not card.icon().isNull() for card in dashboard_cards)
+
+    for imported, expected_format in zip(imported_books, ("EPUB", "PDF")):
+        opened = json.loads(bridge.openBook(imported.hash))
+        assert "error" not in opened
+        assert opened["book"]["format"] == expected_format
+        assert opened["sections"]
+        assert bridge.bookCover(imported.hash).startswith("data:image/jpeg;base64,")
+        if expected_format == "PDF":
+            assert "file:///" in opened["html"]
 
     settings.clear()
     window.close()

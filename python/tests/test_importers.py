@@ -1,9 +1,12 @@
+import re
 import sys
 import types
 import zipfile
 from pathlib import Path
 
 from ebooklib import epub
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QImage
 from pypdf import PdfWriter
 import pytest
 
@@ -130,7 +133,53 @@ def test_epub_spine_and_pdf_pages_produce_navigation_sections(tmp_path):
     pdf_path = tmp_path / "navigation.pdf"
     with pdf_path.open("wb") as target:
         pdf_writer.write(target)
-    assert [title for title, _ in extract_document_sections(pdf_path)] == [
+    pdf_sections = extract_document_sections(pdf_path)
+    assert [title for title, _ in pdf_sections] == [
         "Page 1",
         "Page 2",
     ]
+    image_uri = re.search(r'<img src="([^"]+)"', pdf_sections[0][1])
+    assert image_uri is not None
+    assert Path(QUrl(image_uri.group(1)).toLocalFile()).is_file()
+    imported, _ = import_book(pdf_path, tmp_path / "library")
+    assert imported.cover_path is not None
+    assert not QImage(imported.cover_path).isNull()
+
+
+def test_epub_without_ncx_uses_spine_and_imports_cover(tmp_path):
+    cover_source = tmp_path / "cover.png"
+    cover_image = QImage(24, 36, QImage.Format.Format_RGB32)
+    cover_image.fill(0xFF336699)
+    assert cover_image.save(str(cover_source), "PNG")
+
+    book = epub.EpubBook()
+    book.set_identifier("no-ncx-test")
+    book.set_title("No NCX Test")
+    book.set_language("en")
+    chapter = epub.EpubHtml(title="First chapter", file_name="chapter.xhtml", lang="en")
+    chapter.content = (
+        "<html><body><h1>First chapter</h1><p>Reader content</p>"
+        "<img src='images/cover.png'></body></html>"
+    )
+    cover = epub.EpubItem(
+        uid="cover-image",
+        file_name="images/cover.png",
+        media_type="image/png",
+        content=cover_source.read_bytes(),
+    )
+    cover.properties = ["cover-image"]
+    book.add_item(chapter)
+    book.add_item(cover)
+    book.spine = [chapter]
+    source = tmp_path / "no-ncx.epub"
+    epub.write_epub(str(source), book)
+
+    sections = extract_document_sections(source)
+    assert [title for title, _ in sections] == ["First chapter"]
+    assert "data:image/png;base64," in sections[0][1]
+    imported, _ = import_book(source, tmp_path / "library")
+    assert imported.cover_path is not None
+    thumbnail = QImage(imported.cover_path)
+    assert not thumbnail.isNull()
+    assert thumbnail.width() <= 360
+    assert thumbnail.height() <= 540

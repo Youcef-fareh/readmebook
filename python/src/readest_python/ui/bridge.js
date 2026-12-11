@@ -146,6 +146,33 @@
     readingPage.style.width = `min(${readerWidth}px, 100%)`;
   }
 
+  function showCoverFallback(image) {
+    image.closest(".book-cover")?.classList.remove("has-cover");
+    image.remove();
+  }
+
+  function loadBookCover(image) {
+    void invoke("bookCover", image.dataset.bookHash)
+      .then((source) => {
+        if (source) image.src = source;
+        else showCoverFallback(image);
+      })
+      .catch((error) => {
+        showCoverFallback(image);
+        reportError(error);
+      });
+  }
+
+  const coverObserver = "IntersectionObserver" in window
+    ? new IntersectionObserver((entries, observer) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        observer.unobserve(entry.target);
+        loadBookCover(entry.target);
+      });
+    }, { rootMargin: "100px" })
+    : null;
+
   function updateCard(card, book) {
     card.dataset.title = book.title;
     card.dataset.author = book.author || t("unknown_author");
@@ -215,6 +242,18 @@
     coverAuthor.textContent = (book.author || t("unknown_author")).slice(0, 30);
     coverTitle.textContent = book.title.slice(0, 42);
     coverFooter.textContent = book.format;
+    if (book.hasCover) {
+      cover.classList.add("has-cover");
+      const image = document.createElement("img");
+      image.className = "book-cover-image";
+      image.alt = `Cover of ${book.title}`;
+      image.dataset.bookHash = book.hash;
+      image.loading = "lazy";
+      image.addEventListener("error", () => showCoverFallback(image), { once: true });
+      cover.append(image);
+      if (coverObserver) coverObserver.observe(image);
+      else loadBookCover(image);
+    }
     updateCard(card, book);
     return card;
   }
@@ -506,6 +545,12 @@
       $("#readerTitle").textContent = currentBook.title;
       $("#readerSubtitle").textContent = `${currentBook.author || t("unknown_author")} · ${currentBook.format}`;
       $("#readerChapterKicker").textContent = currentSections[0] || "";
+      const readerCover = $(".reader-mini-cover");
+      readerCover.style.backgroundImage = "";
+      if (currentBook.hasCover) {
+        const cover = await invoke("bookCover", currentBook.hash);
+        if (cover) readerCover.style.backgroundImage = `url("${cover}")`;
+      }
       readingPage.innerHTML = sanitizeBookHtml(response.html);
       readingPage.style.fontSize = `${fontSize}px`;
       setReaderWidth(readerWidth);
